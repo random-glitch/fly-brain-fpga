@@ -2,7 +2,7 @@
 
 Whole-brain *Drosophila* connectome simulation (`138,639` spiking neurons, `15.1M` FlyWire v783 synapses) with **live on-chip dopamine-gated associative odour learning** (`18,674` plastic KC→MBON synapses), targeting a single retired Stratix V Catapult v2 ("Storey Peak") datacentre FPGA card.
 
-> **Status:** **Phase 1 Go/No-Go PASSED — GO for Phase 2 RTL & Stratix V hardware.** Pure fixed-point integer arithmetic (`v22f10_g22f8_rnd`: 22-bit `v`, 22-bit `g`, 5-bit `r`, 16-bit DSP multipliers) matches the published associative learning result across **5/5 seeds with 0 overflows over 19.94M spikes**, CPU==GPU bit-exact, fits in **`71.6%` of Stratix V M20K SRAM**, and runs **`2.3×` real time (`+56%` headroom)** on our cycle-level DDR3/bank model parameterized from measured Storey Peak silicon.
+> **Status:** **Phase 2 Stratix V Hardware Slice PASSED — 1,000,000 continuous steps (`2,470,891` spikes) and live 15-trial associative conditioning (`14.02 → 1.38 Hz` approach) verified bit-for-bit (`3,194 / 3,194` checks, `0` mismatches, `0` overflows) on real Stratix V Catapult v2 silicon at `200 MHz` (`17.43×` real time).** Next: Phase 3 whole 138,639-neuron brain in DDR3.
 
 Labels used throughout: **[M]** measured by us, **[P]** published upstream, **[E]** our estimate.
 
@@ -17,9 +17,21 @@ This project builds a **simulation of a whole adult fruit-fly brain's mapped wir
 
 **Disclosed authored components (not raw connectome biology):** dopamine-gated depression rule (`eta`, `lam`, `W_MIN`), direct `PPL1` punishment drive, sign-negation of 44 antennal-lobe excitatory local neurons (`ELN_NEGATE`), `8x` `ALPN -> KC` gain (`PN_KC_GAIN = 8.0`), and `< 5` synapse edge filtering for the conditioning regime. Reward conditioning is out of scope (upstream showed sugar does not recruit `PAM` reward DANs).
 
-## Measured Software & Cycle-Model Results **[M]**
+## Measured Hardware & Software Results **[M]**
 
-Build logs: [`docs/phase0-reproduction.md`](docs/phase0-reproduction.md) | [`docs/phase1-go-no-go.md`](docs/phase1-go-no-go.md).
+Build logs: [`docs/phase0-reproduction.md`](docs/phase0-reproduction.md) | [`docs/phase1-go-no-go.md`](docs/phase1-go-no-go.md) | [`docs/phase2-hardware-slice.md`](docs/phase2-hardware-slice.md).
+
+### Phase 2 Real Stratix V Silicon Verification (1,000-Neuron FlyWire v783 Slice @ 200 MHz) **[M]**
+
+Measured on Stratix V `5SGSMD5K2F40I3L` (`2,469` ALMs [1.4%], `60` M20Ks [3.0%], `25` DSPs [1.6%]; `200 MHz` timing closed at Slow 100 °C `+0.011 ns` slack):
+
+| Hardware test stage (real FlyWire v783 slice: `3,613` static + `3,023` plastic edges) | Steps (brain time) | Spikes | Approach MBONs | Overflows (`g/v`) | Measured silicon speed | Bit-exact vs CPU |
+|---|---:|---:|---:|---:|---:|---|
+| `baseline_dc2` (Odour A pre-training) | `3,000` (`0.3 s`) | `6,791` | **`14.02 Hz`** | `0 / 0` | `17.08 ms` (`17.6×` RT) | Exact |
+| `train_1 .. train_15` (`15×` CS+US + on-chip integer `LEARN`) | `45,000` (`4.5 s`) | `107,323` | `35.52 → 22.76 Hz` | `0 / 0` | `17.2 ms` / trial | Exact (`15/15`) |
+| `post_learn_dc2` (Odour A post-training, all 1,000 counts) | `3,000` (`0.3 s`) | `6,487` | **`1.38 Hz`** (`-90.2%`) | `0 / 0` | `17.05 ms` (`17.6×` RT) | Exact (`1,000/1,000`) |
+| Controls: `LESION=1`, `SHUFFLE=1`, `FORGET` | `6,000` (`0.6 s`) | `13,833` | `20.69` / `21.26 Hz` | `0 / 0` | `17.2 ms` / trial | Exact (`weight_hash`) |
+| **`long_1000000steps` (all 1,000 per-neuron counts)** | **`1,000,000` (`100.0 s`)** | **`2,470,891`** | `34.76 Hz` | **`0 / 0`** | **`5.738 s` (`17.43×` RT)** | **Exact (`3,194 / 3,194`, `0` mismatches)** |
 
 ### Phase 1 Fixed-Point Integer Conditioning (`v22f10_g22f8_rnd`, 5 seeds × 4 arms, 0 overflows over 19.94M spikes) **[M]**
 
@@ -78,7 +90,7 @@ See also [`goldengrape/FPGA-FlyBrain`](https://github.com/goldengrape/FPGA-FlyBr
 FlyWire v783 data is licensed under **CC BY-NC 4.0** and is **never committed** to this repository. Download scripts fetch upstream MIT reference code and FlyWire tables into `$FLYWIRE_DATA_DIR` (or `./data`):
 
 ```bash
-# 1. Run offline unit tests (13 tests covering connectome stats, fixed-point LIF/plasticity/RNG, cycle model, and M20K budget)
+# 1. Run offline unit tests (16 tests covering connectome stats, fixed-point LIF/plasticity/RNG, cycle model, M20K budget, and iverilog RTL bit-exactness)
 python3 -m unittest discover -s tests -v
 
 # 2. Compute exact Stratix V M20K & DSP packing budget
@@ -95,14 +107,20 @@ python3 sim/run_neuroplasticfly.py --data-dir ./data --arms learn,lesion,shuffle
 # 5. Phase 1: Fixed-point bit-width sweep + 5-seed integer check + cycle-level DDR3/bank replay
 python3 sim/run_phase1_sweep.py --data-dir ./data --chosen v22f10_g22f8_rnd --seeds 0,1,2,3,4
 python3 sim/cycle_model.py --data-dir ./data --odour-traces ./data/ref/odour_traces_seed0.npz
+
+# 6. Phase 2: Extract 1,000-neuron FlyWire slice, generate golden vectors, compile Stratix V bitstream, and run on card
+python3 tools/extract_slice.py --data-dir ./data --out ./data/ref/slice_1000.npz
+python3 tools/phase2_vectors.py --slice ./data/ref/slice_1000.npz --out ./data/ref/card_1m.cmd --train-trials 15 --long-steps 1000000
+hw/board/build_slice.sh
+hw/board/run_card.sh hw/board/output_files/fly_slice_board.sof ./data/ref/card_1m.cmd
 ```
 
 ## Roadmap & Stop Rules
 
 - **Phase 0 (Done — PASS):** Reproduce Shiu 2024 + Asis 2026 4-arm conditioning + prior-art audit.
 - **Phase 1 (Done — GO):** Bit-exact fixed-point integer model (`v22f10_g22f8_rnd`, 0 overflows across 5 seeds), Stratix V M20K budget, and cycle-level DDR3/bank replay (`2.30x` RT @ 16L, `+56%` headroom).
-- **Phase 2 (Next):** 1,000-neuron RTL slice + plastic patch verified bit-for-bit over 1M steps on Stratix V hardware.
-- **Phase 3:** Full 138,639-neuron static brain in DDR3 @ 150–200 MHz, benchmarked at 0.5–40 Hz + wall power.
+- **Phase 2 (Done — PASS on Stratix V):** 1,000-neuron FlyWire RTL slice + 3,023-edge on-chip plastic patch verified bit-for-bit over `1,000,000` continuous steps (`2,470,891` spikes, `5.738 s`, `17.43×` RT) and 15-trial associative conditioning (`14.02 → 1.38 Hz`, `3,194 / 3,194` checks, `0` mismatches) on real Stratix V silicon at `200 MHz`.
+- **Phase 3 (Next):** Full 138,639-neuron static brain in DDR3 @ 150–200 MHz, benchmarked at 0.5–40 Hz + wall power.
 - **Phase 4:** Enable on-chip 18,674-edge learning table; verify all 4 arms across 5 seeds on FPGA.
 - **Phase 5:** Interactive web + button-box demo and standalone browser replay.
 
