@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+data/
+*.parquet
+*.csv
+*.npy
+output_files/
+db/
+incremental_db/
+*.sof
+*.pof
+*.mp4
+*.jpg
+*.png
+.env
+*.key
+*.pem
