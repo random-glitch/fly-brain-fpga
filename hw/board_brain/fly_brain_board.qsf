@@ -28,6 +28,31 @@ set_global_assignment -name SDC_FILE ../fly_brain_pre.sdc
 set_global_assignment -name QIP_FILE __FLY_SYS_QIP__
 set_global_assignment -name SDC_FILE ../fly_brain_post.sdc
 
+# The brain address registers fan out to every RAM chunk.  Quartus does not
+# recognize the RTL max_fanout attributes, so constrain the actual nodes here;
+# otherwise the long high-speed routes violate the RAM address setup checks.
+set_instance_assignment -name MAX_FANOUT 1 -to "*csr_ra_hold*"
+set_instance_assignment -name MAX_FANOUT 1 -to "*pptr_ra_hold*"
+set_instance_assignment -name MAX_FANOUT 1 -to "*lif_issue_row*"
+set_instance_assignment -name MAX_FANOUT 1 -to "*deliv_row_q*"
+set_instance_assignment -name MAX_FANOUT 1 -to "*host_csr_wa_q*"
+set_instance_assignment -name MAX_FANOUT 1 -to "*host_stim_row_q*"
+set_instance_assignment -name MAX_FANOUT 1 -to "*host_pptr_wa_q*"
+set_instance_assignment -name MAX_FANOUT 1 -to "*host_pmeta_idx_q*"
+set_instance_assignment -name MAX_FANOUT 1 -to "*host_pw0_idx_q*"
+set_instance_assignment -name MAX_FANOUT 1 -to "*ring_ptr*"
+set_instance_assignment -name MAX_FANOUT 1 -to "*clr_idx*"
+
+# The long routes end in the hard RAM address registers.  Constraining only
+# the source registers leaves the low bits untouched because they feed the
+# RAM pins directly; duplicate at these destination registers as well.
+set_instance_assignment -name MAX_FANOUT 2 -to "*sdp_ram*u_*ram*porta_address_reg*"
+set_instance_assignment -name MAX_FANOUT 2 -to "*sdp_ram*u_*ram*portb_address_reg*"
+set_instance_assignment -name MAX_FANOUT 2 -to "*sdp_ram*u_*ram*address_reg_a*"
+set_instance_assignment -name MAX_FANOUT 2 -to "*sdp_ram*u_*ram*address_reg_b*"
+set_instance_assignment -name MAX_FANOUT 2 -to "*sdp_ram*u_*ram*address_a_wire*"
+set_instance_assignment -name MAX_FANOUT 2 -to "*sdp_ram*u_*ram*address_b_wire*"
+
 # Board clock, LEDs, and PCIe Gen2 x8 (pcie1) pins
 set_location_assignment PIN_M23 -to CLK_125M
 set_instance_assignment -name IO_STANDARD "SSTL-135" -to CLK_125M

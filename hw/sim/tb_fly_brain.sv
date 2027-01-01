@@ -11,8 +11,9 @@
 `timescale 1ns/1ps
 `default_nettype none
 
-module tb_fly_brain;
-    localparam int PER_LANE  = 64;          // 1,024 neurons max in fast sim
+module tb_fly_brain #(
+    parameter int PER_LANE = 64             // 1,024 neurons max in fast sim
+);
     localparam int DDR_BEATS = 8192;        // 512 KiB behavioral DDR3
 
     logic clk = 1'b0;

@@ -136,6 +136,31 @@ def pack_stim_groups(n_neurons: int, stim_grp: np.ndarray) -> np.ndarray:
     return np.stack([lo, hi], axis=1)
 
 
+def pack_stim_groups32(
+    n_neurons: int, stim_grp: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Pack 32 group IDs into the legacy low words plus a high-two-bit row.
+
+    The first return value has exactly the old ``uint32[n_rows, 2]`` layout.
+    The second is ``uint32[n_rows]``: two bits per lane, in lane order.  Thus
+    old bundles and old group IDs 1..7 remain byte-for-byte unchanged, while
+    IDs 8..31 are carried by ``stim_rows_hi.bin``.
+    """
+    grp = np.asarray(stim_grp, dtype=np.uint32)
+    if grp.shape != (n_neurons,):
+        raise ValueError(f"stim_grp shape {grp.shape} != ({n_neurons},)")
+    if np.any(grp > 31):
+        raise ValueError("32-group stimulus IDs must be in 0..31")
+    low = pack_stim_groups(n_neurons, grp & 7)
+    n_rows = low.shape[0]
+    padded = np.zeros(n_rows * 16, dtype=np.uint32)
+    padded[:n_neurons] = grp
+    grid = padded.reshape(n_rows, 16)
+    shifts = (np.arange(16, dtype=np.uint32) * 2)[None, :]
+    high = np.bitwise_or.reduce(((grid >> 3) & 3) << shifts, axis=1).astype(np.uint32)
+    return low, high
+
+
 def compute_16lane_spike_hash(
     spike_steps: np.ndarray,
     spike_nids: np.ndarray,

@@ -311,6 +311,7 @@ class FixedPointBrainCPU:
         self.indices = np.asarray(indices, dtype=np.int32)
         self.w_g = (np.asarray(weights_int, dtype=np.int64) << cfg.g_frac).copy()
         self.neuron_ids = np.arange(self.n, dtype=np.uint32)
+        self._life_state: dict[str, Any] | None = None
 
     def set_plastic_weights(self, offsets: np.ndarray, signed_g_weights: np.ndarray) -> None:
         self.w_g[offsets] = np.asarray(signed_g_weights, dtype=np.int64)
@@ -424,6 +425,159 @@ class FixedPointBrainCPU:
                 trace.append(spk_idx.astype(np.int32))
 
         return counts, ovf, trace
+
+    def reset_life(self) -> None:
+        """Discard all continuous-life state; the next run_life starts at step zero."""
+        self._life_state = None
+
+    def life_counts_since_learn(self) -> np.ndarray:
+        """Return the counts accumulated since the last continuous-life LEARN."""
+        if self._life_state is None:
+            return np.zeros(self.n, dtype=np.int32)
+        return self._life_state["counts"].copy()
+
+    @property
+    def life_step(self) -> int:
+        """Absolute step index of the next continuous-life step."""
+        return 0 if self._life_state is None else int(self._life_state["step"])
+
+    def clear_life_counts(self) -> None:
+        """Clear only learning/readout counts, preserving the living brain state."""
+        if self._life_state is not None:
+            self._life_state["counts"].fill(0)
+
+    def run_life(
+        self,
+        stim_idx: np.ndarray,
+        stim_prob_u24: np.ndarray,
+        *,
+        seed: int = 0,
+        n_steps: int = 500,
+        record_spikes: bool = False,
+        reset: bool = False,
+    ) -> tuple[np.ndarray, OverflowCounters, list[np.ndarray] | None]:
+        """Run part of one continuous life without resetting v/g/r or the delay ring.
+
+        The returned counts and overflow counters are for this invocation.  Counts
+        since the last LEARN remain available through life_counts_since_learn().
+        The counter RNG uses the absolute life step, so split runs are identical to
+        one long run when the same seed and input schedule are used.
+        """
+        if reset or self._life_state is None:
+            self._life_state = {
+                "v": np.zeros(self.n, dtype=np.int64),
+                "g": np.zeros(self.n, dtype=np.int64),
+                "r": np.zeros(self.n, dtype=np.int8),
+                "counts": np.zeros(self.n, dtype=np.int32),
+                "delay_ring": [np.empty(0, dtype=np.int64) for _ in range(DELAY_STEPS)],
+                "ring_ptr": 0,
+                "step": 0,
+            }
+        state = self._life_state
+        cfg = self.cfg
+        n = self.n
+        v = state["v"]
+        g = state["g"]
+        r = state["r"]
+        counts = state["counts"]
+        run_counts = np.zeros(n, dtype=np.int32)
+        delay_ring = state["delay_ring"]
+        ring_ptr = int(state["ring_ptr"])
+        step0 = int(state["step"])
+
+        prob_u24 = np.zeros(n, dtype=np.uint32)
+        stim_idx = np.asarray(stim_idx, dtype=np.int64)
+        stim_prob_u24 = np.asarray(stim_prob_u24, dtype=np.uint32)
+        if len(stim_idx):
+            prob_u24[stim_idx] = stim_prob_u24
+        is_stim = prob_u24 > 0
+
+        ovf = OverflowCounters()
+        trace: list[np.ndarray] | None = [] if record_spikes else None
+        gain_q = cfg.gain_q
+        decay_s_q = cfg.decay_s_q
+        v_th_q = cfg.v_th_q
+        v_min, v_max = cfg.v_min, cfg.v_max
+        g_min, g_max = cfg.g_min, cfg.g_max
+        g_shift = cfg.g_to_v_shift
+        c_bits = cfg.c_bits
+        rnd = cfg.round_nearest
+
+        for local_step in range(n_steps):
+            step = step0 + local_step
+            # This is the same integer LIF/delay pipeline as run_trial, with only
+            # the state lifetime and absolute step changed.
+            arriving = delay_ring[ring_ptr]
+            if arriving.size:
+                starts = self.indptr[arriving]
+                ends = self.indptr[arriving + 1]
+                lens = ends - starts
+                total_e = int(lens.sum())
+                if total_e:
+                    offsets = np.concatenate([np.arange(s, e, dtype=np.int64) for s, e in zip(starts, ends)])
+                    tgt = self.indices[offsets]
+                    wts = self.w_g[offsets]
+                    np.add.at(g, tgt, wts)
+                    over_g = (g < g_min) | (g > g_max)
+                    if over_g.any():
+                        ovf.g_add_sat += int(over_g.sum())
+                        np.clip(g, g_min, g_max, out=g)
+
+            cur_abs_g = int(np.max(np.abs(g)))
+            if cur_abs_g > ovf.max_abs_g:
+                ovf.max_abs_g = cur_abs_g
+
+            active = r == 0
+            g_aligned = g << g_shift
+            dv = _rshift_signed_np((g_aligned - v) * gain_q, c_bits, rnd)
+            vn_raw = np.where(active, v + dv, v)
+            over_v = (vn_raw < v_min) | (vn_raw > v_max)
+            if over_v.any():
+                ovf.v_update_sat += int(over_v.sum())
+                vn = np.clip(vn_raw, v_min, v_max)
+            else:
+                vn = vn_raw
+
+            g = _rshift_signed_np(g * decay_s_q, c_bits, rnd)
+            fired = (vn > v_th_q) & active & (~is_stim)
+            if stim_idx.size:
+                u24 = counter_rng_u24_numpy(seed, step, stim_idx)
+                poiss_hits = stim_idx[u24 < stim_prob_u24]
+                spk = fired
+                if poiss_hits.size:
+                    spk = fired.copy()
+                    spk[poiss_hits] = True
+            else:
+                spk = fired
+
+            v = np.where(spk, 0, vn)
+            g = np.where(spk, 0, g)
+            r = np.where(spk, np.int8(REFR_INIT), np.maximum(r - np.int8(1), np.int8(0)))
+
+            cur_min_v = int(v.min())
+            cur_max_v = int(v.max())
+            if cur_min_v < ovf.min_v:
+                ovf.min_v = cur_min_v
+            if cur_max_v > ovf.max_v:
+                ovf.max_v = cur_max_v
+
+            spk_idx = np.flatnonzero(spk)
+            if spk_idx.size:
+                counts[spk_idx] += 1
+                run_counts[spk_idx] += 1
+                ovf.total_spikes += int(spk_idx.size)
+            delay_ring[ring_ptr] = spk_idx
+            ring_ptr = (ring_ptr + 1) % DELAY_STEPS
+            if trace is not None:
+                trace.append(spk_idx.astype(np.int32))
+
+        state["v"] = v
+        state["g"] = g
+        state["r"] = r
+        state["delay_ring"] = delay_ring
+        state["ring_ptr"] = ring_ptr
+        state["step"] = step0 + n_steps
+        return run_counts, ovf, trace
 
 
 class FixedPointBrainGPU:

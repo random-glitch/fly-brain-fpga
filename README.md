@@ -2,7 +2,12 @@
 
 Whole-brain *Drosophila* connectome simulation (`138,639` spiking neurons, `15.1M` FlyWire v783 synapses) with **live on-chip dopamine-gated associative odour learning** (`18,674` plastic KC→MBON synapses), targeting a single retired Stratix V Catapult v2 ("Storey Peak") datacentre FPGA card.
 
-> **Status:** **Phase 3 Whole-Brain DDR3 PASSED — all `138,639` neurons / `15,091,983` FlyWire v783 synapses in 4 GiB DDR3 on real Stratix V Catapult v2 silicon: `sugar_200hz` (100,000 steps, 10.0 s) and `uniform_10hz` (10,000 steps) bit-exact, `0` mismatches across all `138,639` per-neuron counts, `2.30×` / `2.26×` real time, tens of watts incremental wall power.** Next: Phase 4 on-chip learning.
+> **Status: the whole brain lives and learns on one card.** **[M]**
+> - One continuous life, `1.88×` real time at 10 Hz with learning on. All eight timing corners are met.
+> - Checked against the software model on the card: 1,800 learning trials and 1,050 two-smell trials, `0` mismatches.
+> - It learns, but only partly smell by smell: training `dc2` mostly changes `dc2`, while training `d` changes `da1` just as much.
+>
+> Next: using it as the live brain of a Minecraft player in [`flycraft`](https://github.com/random-glitch/flycraft).
 
 Labels used throughout: **[M]** measured by us, **[P]** published upstream, **[E]** our estimate.
 
@@ -19,7 +24,32 @@ This project builds a **simulation of a whole adult fruit-fly brain's mapped wir
 
 ## Measured Hardware & Software Results **[M]**
 
-Build logs: [`docs/phase0-reproduction.md`](docs/phase0-reproduction.md) | [`docs/phase1-go-no-go.md`](docs/phase1-go-no-go.md) | [`docs/phase2-hardware-slice.md`](docs/phase2-hardware-slice.md) | [`docs/phase3-whole-brain.md`](docs/phase3-whole-brain.md).
+Build logs: [`docs/phase0-reproduction.md`](docs/phase0-reproduction.md) | [`docs/phase1-go-no-go.md`](docs/phase1-go-no-go.md) | [`docs/phase2-hardware-slice.md`](docs/phase2-hardware-slice.md) | [`docs/phase3-whole-brain.md`](docs/phase3-whole-brain.md) | [`docs/phase4-learning.md`](docs/phase4-learning.md) | [`docs/live-brain-results.md`](docs/live-brain-results.md).
+
+### Live Brain: Continuous Life and Learning on the Whole Connectome **[M]**
+
+Measured on the DDR3-1333 build (`36,286` ALMs [21%], `1,893 / 2,014` M20Ks [94%], `173` DSPs [11%]; engine clock `166.5 MHz`). Details: [`docs/live-brain-results.md`](docs/live-brain-results.md).
+
+| Check on the card | Result |
+|---|---|
+| Learning protocol, 4 arms × 5 seeds | `1,800 / 1,800` trials bit-exact |
+| Teach one smell, then another, both orders × 5 seeds | `1,050 / 1,050` trials bit-exact |
+| One continuous life: 100 runs of 500 steps vs one run of 50,000 | Identical spikes, counts and weights, noise and learning included |
+| 32 separate input groups, 64-cell fast readout | Pass |
+| Speed at 10 Hz with learning on | `1.88×` real time (`53.19 µs/step`) |
+| 50 ms of brain time: set inputs, run, read 64 cells | `26.8 ms` worst of five |
+
+**What it learns.** Change in avoidance after 30 pairings with punishment (5-seed mean, Hz):
+
+| Trained first | `dc2` | `d` | `da1` (never trained) |
+|---|---:|---:|---:|
+| `dc2` | **`+15.7`** | `+4.9` | `+2.7` |
+| `d` | `+10.3` | **`+39.0`** | `+39.1` |
+
+- `dc2` is learned mostly on its own, and the memory survives training `d` afterwards.
+- `d` and `da1` can't be told apart by training: both move together.
+- Training `dc2` second undoes part of what was learned about `d` (`-16.6`).
+- The first targets, `2×` real time and `25 ms` per 50 ms tick, were missed. The 200 MHz build didn't meet timing.
 
 ### Phase 2 Real Stratix V Silicon Verification (1,000-Neuron FlyWire v783 Slice @ 200 MHz) **[M]**
 
@@ -93,7 +123,7 @@ Measured on Stratix V `5SGSMD5K2F40I3L` (`30,322` ALMs [18%], `1,476` M20Ks [73%
 |---|---|---|---|---|
 | **Loihi 2** ([arXiv:2508.16792](https://arxiv.org/abs/2508.16792)) **[P]** | 12× Loihi 2 | FlyWire v783 (static, 9-bit weights) | `18.6x` RT (quiet sugar) / `0.57x` RT (10 Hz) | No |
 | **FPGAFly** ([arXiv:2610.38118](https://arxiv.org/abs/2610.38118)) **[P]** | 1× Gowin GW5AST-LV138 @ 80 MHz | Male CNS 166.7k neurons / 25.6M synapses (static) | `~1.15x` RT (100 ms in 86.83 ms) | No |
-| **`fly-brain-fpga`** (this project) **[M]** | 1× Stratix V Catapult v2 | FlyWire v783 (13-bit weights, 0 clipping) | **`2.30x` RT (quiet sugar) / `2.26x` RT (10 Hz)** *(we lose on quiet brain vs Loihi 2; win at 10 Hz)* | **Yes (18,674 KC→MBON, Phase 4)** |
+| **`fly-brain-fpga`** (this project) **[M]** | 1× Stratix V Catapult v2 | FlyWire v783 (13-bit weights, 0 clipping) | **`2.30x` RT (quiet sugar) / `2.26x` RT (10 Hz)** *(we lose on quiet brain vs Loihi 2; win at 10 Hz)*; **`1.88x` at 10 Hz with learning on** | **Yes (18,674 KC→MBON)** |
 
 See also [`goldengrape/FPGA-FlyBrain`](https://github.com/goldengrape/FPGA-FlyBrain) for an open-source educational Vivado/KV260 curriculum on connectome-constrained LIF neurons.
 
@@ -102,7 +132,7 @@ See also [`goldengrape/FPGA-FlyBrain`](https://github.com/goldengrape/FPGA-FlyBr
 FlyWire v783 data is licensed under **CC BY-NC 4.0** and is **never committed** to this repository. Download scripts fetch upstream MIT reference code and FlyWire tables into `$FLYWIRE_DATA_DIR` (or `./data`):
 
 ```bash
-# 1. Run offline unit tests (18 tests covering connectome stats, fixed-point LIF/plasticity/RNG, cycle model, M20K budget, and Phase 2/3 iverilog RTL bit-exactness)
+# 1. Run offline tests (29 tests: connectome stats, fixed-point model, cycle model, RAM budget, and iverilog RTL bit-exactness)
 python3 -m unittest discover -s tests -v
 
 # 2. Compute exact Stratix V M20K & DSP packing budget
@@ -137,7 +167,15 @@ gcc -O2 -Wall -o fly_pcie hw/board_brain/fly_pcie.c -lm
 sudo ./fly_pcie load ./phase3_bundle /sys/bus/pci/devices/0000:00:10.0/resource0
 sudo ./fly_pcie verify ./phase3_bundle /sys/bus/pci/devices/0000:00:10.0/resource0
 sudo ./fly_pcie sweep ./phase3_bundle /sys/bus/pci/devices/0000:00:10.0/resource0 10000
+
+# 8. Learning: pack the learning trials with their expected answers, then check every trial on the card
+python3 tools/phase4_pack.py --data-dir ./data --out-dir ./phase4_bundle
+gcc -O2 -Wall -o fly_pcie4 hw/board_brain/fly_pcie4.c -lm
+sudo ./fly_pcie4 load ./phase4_bundle /sys/bus/pci/devices/0000:00:10.0/resource0
+sudo ./fly_pcie4 verify ./phase4_bundle /sys/bus/pci/devices/0000:00:10.0/resource0
 ```
+
+The live-brain build command is in [`docs/live-brain-results.md`](docs/live-brain-results.md).
 
 ## Roadmap & Stop Rules
 
@@ -145,7 +183,8 @@ sudo ./fly_pcie sweep ./phase3_bundle /sys/bus/pci/devices/0000:00:10.0/resource
 - **Phase 1 (Done — GO):** Bit-exact fixed-point integer model (`v22f10_g22f8_rnd`, 0 overflows across 5 seeds), Stratix V M20K budget, and cycle-level DDR3/bank replay (`2.30x` RT @ 16L, `+56%` headroom).
 - **Phase 2 (Done — PASS on Stratix V):** 1,000-neuron FlyWire RTL slice + 3,023-edge on-chip plastic patch verified bit-for-bit over `1,000,000` continuous steps (`2,470,891` spikes, `5.738 s`, `17.43×` RT) and 15-trial associative conditioning (`14.02 → 1.38 Hz`, `3,194 / 3,194` checks, `0` mismatches) on real Stratix V silicon at `200 MHz`.
 - **Phase 3 (Done — PASS on Stratix V):** Full 138,639-neuron static brain in DDR3, bit-exact over 10 s of brain time (`sugar_200hz`: `189,131` spikes, `0/138,639` mismatches, `2.30×` RT; `uniform_10hz`: `2.26×` RT), benchmarked 0.5–40 Hz, wall power idle `236 W` → running `242–280 W`. See [`docs/phase3-whole-brain.md`](docs/phase3-whole-brain.md).
-- **Phase 4 (Next):** Enable on-chip 18,674-edge learning table; verify all 4 arms across 5 seeds on FPGA.
+- **Phase 4 (Done — PASS on Stratix V):** On-chip 18,674-edge KC→MBON plastic table, 4 arms × 5 seeds (1,800 trials) bit-exact. In the single-smell test, `dc2` shifts 5.2× more than the untrained `d`. See [`docs/phase4-learning.md`](docs/phase4-learning.md).
+- **Live brain (Done):** One continuous life at `1.88×` real time with learning on, 32 inputs and a fast readout. See [`docs/live-brain-results.md`](docs/live-brain-results.md).
 - **Phase 5:** Interactive web + button-box demo and standalone browser replay.
 
 ## Credits & Licences

@@ -11,6 +11,7 @@ hw/board/gen/
 hw/board/output_files/
 hw/board_brain/build/
 hw/board_brain/gen/
+hw/board_brain/gen*/
 hw/board_brain/output_files/
 hw/board_brain/fly_pcie
 *.sof
@@ -33,3 +34,5 @@ greybox_tmp/
 .env
 *.key
 *.pem
+hw/aa_gen*/
+hw/board_brain/build*/

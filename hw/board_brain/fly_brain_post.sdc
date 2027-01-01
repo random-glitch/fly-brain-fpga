@@ -24,3 +24,9 @@ set_false_path -to   [get_registers {prst_s[0]}]
 set_false_path -to   [get_registers {*u_host|xs1[*]}]
 set_false_path -to   [get_registers {*u_host|bs1[*]}]
 set_false_path -to   [get_registers {up_s1}]
+
+# HIP tl_cfg_ctl -> bridge: altpciexpav128_app samples cfgctl_data_reg only
+# three clocks after the address changes (cfgctl_addr_strobe), so two cycles
+# is safe.  Without this relationship the slow/-40 C HIP paths miss setup.
+set_multicycle_path -setup 2 -from [get_keepers {*stratixv_hssi_gen3_pcie_hip~SYNC_DATA_REG*}] -to [get_keepers {*avalon_bridge|cfgctl_data_reg[*]}]
+set_multicycle_path -hold 1 -from [get_keepers {*stratixv_hssi_gen3_pcie_hip~SYNC_DATA_REG*}] -to [get_keepers {*avalon_bridge|cfgctl_data_reg[*]}]
