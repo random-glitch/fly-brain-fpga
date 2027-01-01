@@ -45,7 +45,7 @@ else
         exit 1
     fi
     if [ ! -f "$QSYS_SRC" ]; then
-        echo "ERROR: missing Qsys source at $QSYS_SRC" >&2
+        echo "ERROR: missing Qsys source at $QSYS_SRC; see docs/live-brain-results.md for how to generate it" >&2
         exit 1
     fi
     if [ ! -d "$PCIE_SHADOW/altera_pcie/sv_hip" ]; then

@@ -22,7 +22,22 @@ are reported separately below.
 ### Repeatable DDR3-1333 build
 
 The selected fallback uses DDR3-1333, an approximately 166.7 MHz AFI/engine clock,
-and `clk_r=125 MHz` from the dedicated `CLK_125M` input. The repeatable build is:
+and `clk_r=125 MHz` from the dedicated `CLK_125M` input.
+
+The Platform Designer system isn't in the public repository, because it derives from a board reference design
+that has no licence. Generate `aa_sys` from your own checkout with
+[`make_aa_qsys.tcl`](https://github.com/random-glitch/awake-asleep/blob/main/hw/board/make_aa_qsys.tcl), then save
+it as `hw/board_brain/aa_sys1333.qsys`. This build differs from that script's DDR3-1600 default in these settings:
+
+| Setting | DDR3-1600 | This build |
+|---|---:|---:|
+| `MEM_CLK_FREQ` | 800.0 | 666.667 |
+| `MEM_TCL` / `MEM_WTCL` | 11 / 8 | 10 / 7 |
+| `clk_r` frequency | 100 MHz | 125 MHz |
+| `qsys_mm.maxAdditionalLatency` | 4 | 1 |
+| `qsys_mm.burstAdapterImplementation` | `PER_BURST_TYPE_CONVERTER` | default |
+
+The repeatable build is then:
 
 ```bash
 cd fly-brain-fpga
